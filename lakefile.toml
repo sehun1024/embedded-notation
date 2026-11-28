@@ -1,0 +1,10 @@
+name = "EmbeddedNotation"
+version = "0.1.0"
+defaultTargets = ["embeddednotation"]
+
+[[lean_lib]]
+name = "EmbeddedNotation"
+
+[[lean_exe]]
+name = "embeddednotation"
+root = "Main"
