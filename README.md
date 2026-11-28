@@ -36,7 +36,7 @@ example : ⟦ 1 + 2 * 3 ⟧ = Expr.add (.lit 1) (.mul (.lit 2) (.lit 3)) := rfl
 example (e : Expr) : ⟦ ~e + 1 ⟧ = Expr.add e (.lit 1) := rfl
 ```
 
-See [`EmbeddedNotation/TestSet.lean`](EmbeddedNotation/TestSet.lean) for more esamples.
+See [`EmbeddedNotation/TestSet.lean`](EmbeddedNotation/TestSet.lean) for more examples.
 
 ## Commands
 
