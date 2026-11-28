@@ -37,14 +37,14 @@ def embeddedNotationItem := leading_parser
 The syntax must be a form of
 
 ```
-  declare_embedded str catName str (antiquotation := ... ).
+  declare_embedded str catName str ((antiquotation := ... ))?.
 ```
 
 prefix or suffix can be ommited by giving empty string "".
 
 Declaring an embedded syntax category also declares unexpander that prints pretty-printing and parenthesizer and antiquotation syntax.
 
-Use `(antiquotation := "~")` for a prefix or `(antiquotation := "[", "]")` for paired delimiters. An empty side is omitted.
+Use `(antiquotation := "~")` for a prefix or `(antiquotation := "[", "]")` for paired delimiters. The default antiquotation symbol is "~". An empty side is omitted.
 
  -/
 @[command_parser] def declareEmbedded := leading_parser
