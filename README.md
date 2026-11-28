@@ -10,7 +10,6 @@ From the repository root, run:
 
 ```sh
 lake build
-lake env lean EmbeddedNotation/TestSet.lean
 ```
 
 Use `import EmbeddedNotation` in a Lean file in this project or in a project
