@@ -1,2 +1,4 @@
-import EmbeddedNotation.EmbeddedNotationCore
-import EmbeddedNotation.EmbeddedMixFix
+module
+
+public import EmbeddedNotation.EmbeddedNotationCore
+public import EmbeddedNotation.EmbeddedMixFix

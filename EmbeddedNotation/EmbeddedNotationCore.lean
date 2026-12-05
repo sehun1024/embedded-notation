@@ -209,7 +209,7 @@ private def mkParenthesizerTemplate
   `(
     $[$doc:docComment]?
     @[category_parenthesizer $cat]
-    meta def $(mkIdent (`_root_ ++ catKind ++ `parenthesizer)) :
+    public meta def $(mkIdent (`_root_ ++ catKind ++ `parenthesizer)) :
         Lean.PrettyPrinter.CategoryParenthesizer := fun prec => do
       let info ← Lean.MonadRef.mkInfoFromRefPos
       Lean.PrettyPrinter.Parenthesizer.maybeParenthesize $(quote name) true
@@ -263,7 +263,7 @@ private def mkParenthesizerTemplate
   if (embeddingEnv.getState (← getEnv)).contains catName then
     throwErrorAt catId "embedded category '{catName}' is already declared"
   -- declare syntax category
-  elabCommand (← `($[$doc:docComment]?declare_syntax_cat $catId))
+  elabCommand (← `($[$doc:docComment]? declare_syntax_cat $catId))
   let quotationKind ← elabSyntax quotTemplate
   let antiquotationKind ← elabSyntax antiquotTemplate
   let embedding : EmbeddingSyntaxStructure := {

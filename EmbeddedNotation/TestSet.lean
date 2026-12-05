@@ -1,6 +1,8 @@
-import EmbeddedNotation
+module
 
-section LambdaTerms
+public import EmbeddedNotation
+
+public section LambdaTerms
 
 variable (x : String) (n : Nat)
 universe u
@@ -110,7 +112,7 @@ end
 
 end Attributes
 
-section CombinatorTests
+public section CombinatorTests
 
 def ignoredOptional (n : Nat) := n
 def ignoredPositioned (n : Nat) := n
@@ -118,8 +120,8 @@ def spaced (x y : String) := x ++ y
 def discardedOperand (n : Nat) := n
 
 declare_embedded "⟪" probe "⟫"
-def optionalNumber : Lean.Parser.Parser := Lean.Parser.optional Lean.Parser.numLit
-def positionedNumber : Lean.Parser.Parser := Lean.Parser.withPosition Lean.Parser.numLit
+meta def optionalNumber : Lean.Parser.Parser := Lean.Parser.optional Lean.Parser.numLit
+meta def positionedNumber : Lean.Parser.Parser := Lean.Parser.withPosition Lean.Parser.numLit
 
 /-- error: unexpected syntax -/
 #guard_msgs (substring := true) in
@@ -146,7 +148,7 @@ example : ⟪space "x""y"⟫ = "xy" := rfl
 
 end CombinatorTests
 
-section MixFix
+public section MixFix
 
 inductive MixfixExpr where
   | atom (value : Nat)
