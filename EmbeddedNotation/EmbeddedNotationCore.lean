@@ -1,31 +1,69 @@
-import Lean
+/-
+Copyright (c) 2026 Elimia (Sehun Kim). All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Elimia (Sehun Kim)
+-/
+
+module
+
+public meta import Lean.Elab.Notation
+
+/-! # Embedded Notation
+
+EmbeddedNotation is a Lean 4 library for defining domain-specific notation inside
+Lean terms. Each embedded syntax category has its own grammar and precedence rules. This library
+make it easy to declare a new syntax category, make a syntax inside, set parenthesizer,
+implement macro rules, pretty-print terms.
+
+## Example
+
+```
+inductive Expr where
+  | lit : Nat → Expr
+  | add : Expr → Expr → Expr
+  | mul : Expr → Expr → Expr
+
+declare_embedded "⟦" expr "⟧" (antiquotation := "~")
+
+embedded_notation:max n:num : expr => Expr.lit n
+embedded_infixl:60 " + " : expr => Expr.add
+embedded_infixl:70 " * " : expr => Expr.mul
+
+example : ⟦ 1 + 2 * 3 ⟧ = Expr.add (.lit 1) (.mul (.lit 2) (.lit 3)) := rfl
+
+example (e : Expr) : ⟦ ~e + 1 ⟧ = Expr.add e (.lit 1) := rfl
+```
+
+# References
+* <https://web.archive.org/web/20250622085643/https://lean-lang.org/blog/2024-3-21-quasiquotation-with-binders-a-lean-metaprogramming-example/>
+
+-/
+public meta section
+
+namespace EmbeddedNotation
 
 open Lean Elab Command Syntax
 open Lean.Parser
 open Lean.Parser.Command
 open Lean.Parser.Term hiding macroArg
 
-/-! # Implementation of Embedded Notation
-
-##References
-* https://web.archive.org/web/20250622085643/https://lean-lang.org/blog/2024-3-21-quasiquotation-with-binders-a-lean-metaprogramming-example/
-
--/
-
-namespace EmbeddedNotation
-
+/-- The syntax for antiquotation option
+"(antiquotation := str[,str]?)" -/
 def embeddedAntiQuotationOption := leading_parser
   atomic ("(" >> nonReservedSymbol "antiquotation") >>
   " := " >> (strLit >> optional ("," >> strLit)) >> ")"
 
+/-- The syntax for the form of id:prec -/
 def identPrecItem := leading_parser
   Parser.ident >> optional (atomic (checkNoWsBefore "no space before ':'" >> ":" >>
     precedenceParser 0))
 
+/-- The syntax for the form of id:cat:prec -/
 def identCatPrecItem := leading_parser
   atomic (Parser.ident >> checkNoWsBefore "no space before ':'" >> ":" >> Parser.ident) >>
   optional (atomic (checkNoWsBefore "no space before ':'" >> ":" >> precedenceParser 0))
 
+/-- The syntax for the embedded notation item -/
 def embeddedNotationItem := leading_parser
   strLit <|> Syntax.unicodeAtom <|>
   atomic (identPrecItem >> notFollowedBy (checkNoWsBefore "no space before ':'" >> ":")
@@ -34,28 +72,32 @@ def embeddedNotationItem := leading_parser
 /--
 `declare_embedded` Declares a syntax category with quoted with wrapper.
 
+Declaring an embedded syntax category also declares unexpander
+that prints pretty-printing ,parenthesizer and antiquotation syntax.
+
 The syntax must be a form of
 
 ```
-  declare_embedded str catName str ((antiquotation := ... ))?.
+command ::= ...
+      docComment?
+      declare_embedded str catName str ((antiquotation := ... ))?.
 ```
 
 prefix or suffix can be ommited by giving empty string "".
 
-Declaring an embedded syntax category also declares unexpander that prints pretty-printing and parenthesizer and antiquotation syntax.
-
-Use `(antiquotation := "~")` for a prefix or `(antiquotation := "[", "]")` for paired delimiters. The default antiquotation symbol is "~". An empty side is omitted.
-
- -/
-@[command_parser] def declareEmbedded := leading_parser
-  "declare_embedded" >> ppSpace >> strLit >> ppSpace >> Term.ident >>
+Use `(antiquotation := "~")` for a prefix or `(antiquotation := "[", "]")` for paired delimiters.
+The default antiquotation symbol is "~". An empty side is omitted.
+-/
+@[command_parser] meta def declareEmbedded := leading_parser
+  optional docComment >> "declare_embedded" >> ppSpace >> strLit >> ppSpace >> Term.ident >>
   ppSpace >> strLit >> ppSpace >> optional embeddedAntiQuotationOption
 
 
 /--
 `embedded_notation` is the command for defining new syntax in embedded syntax category.
 
-embeddedNotationItem not only takes notation items but also takes macro arguments in the form of id:cat:prec and parser that produces no node.
+embeddedNotationItem not only takes notation items but also takes macro arguments in the form of
+`id:cat:prec` and parser that produces no node like `ppSpace`.
 
 It registers a syntax, macro, and unexpander like Lean default notation.
 
@@ -63,9 +105,17 @@ It registers a syntax, macro, and unexpander like Lean default notation.
 command ::= ...
       docComment?
       attributes?
-      attrKind notation(:prec)? ((name := ident))? ((priority := prio))? embeddedNotationItem* : ident : cat => term
+      attrKind notation(:prec)? ((name := ident))?
+        ((priority := prio))? embeddedNotationItem* : ident : cat => term
+
+embeddedNotationItem ::=
+    | str
+    | unicode(...)
+    | ident(:prec)?
+    | ident:ident(:prec)?
+
 ```
- -/
+-/
 @[command_parser] def embeddedNotation := leading_parser
   optional docComment >> optional Parser.Term.attributes >> attrKind >>
   "embedded_notation" >> optPrecedence >> optNamedName >> optNamedPrio >>
@@ -85,7 +135,7 @@ private structure VarCapture where
   pseudo : Bool
   embedding : Option EmbeddingSyntaxStructure
 
-inductive EmbeddedNotationItem where
+private inductive EmbeddedNotationItem where
 | unboundParser (parser : Ident) (prec : Option (TSyntax `prec)): EmbeddedNotationItem
 | stringKind ( stx : Syntax ) : EmbeddedNotationItem
 | unicodeKind ( stx : Syntax ) : EmbeddedNotationItem
@@ -93,7 +143,8 @@ inductive EmbeddedNotationItem where
 
 
 private initialize embeddingEnv :
-    SimplePersistentEnvExtension (Name × EmbeddingSyntaxStructure) (NameMap EmbeddingSyntaxStructure) ←
+    SimplePersistentEnvExtension
+      (Name × EmbeddingSyntaxStructure) (NameMap EmbeddingSyntaxStructure) ←
   registerSimplePersistentEnvExtension {
     addEntryFn := fun state (name, emb) => state.insert name emb
     addImportedFn := fun modules =>
@@ -101,56 +152,64 @@ private initialize embeddingEnv :
         entries.foldl (fun state (name, emb) => state.insert name emb) state) {}
   }
 
-private def getEmbeddingSyntaxStructure (cat : Ident) : CommandElabM (Option EmbeddingSyntaxStructure) := do
-  let name := cat.getId.eraseMacroScopes
-  match (embeddingEnv.getState (← getEnv)).find? name with
-  | some embedding => return some embedding
-  | none => return none
+private def getEmbeddingSyntaxStructure (cat : Ident) :
+  CommandElabM (Option EmbeddingSyntaxStructure) := do
+    let name := cat.getId.eraseMacroScopes
+    match (embeddingEnv.getState (← getEnv)).find? name with
+    | some embedding => return some embedding
+    | none => return none
 
-/--
-  Add delimiters to argSyntax
+/-- Add delimiters to argSyntax
 -/
-private def mkQuotSyntax (kind : SyntaxNodeKind) (prefixStr suffixStr : String) (argSyntax : Syntax) : Syntax :=
-  let body := #[]
-  let body := if prefixStr.isEmpty then body else body.push (mkAtom prefixStr)
-  let body := body.push argSyntax
-  let body := if suffixStr.isEmpty then body else body.push (mkAtom suffixStr)
-  Syntax.node (SourceInfo.fromRef argSyntax) kind body
+private def mkQuotSyntax (kind : SyntaxNodeKind) (prefixStr suffixStr : String) (argSyntax : Syntax)
+  : Syntax :=
+    let body := #[]
+    let body := if prefixStr.isEmpty then body else body.push (mkAtom prefixStr)
+    let body := body.push argSyntax
+    let body := if suffixStr.isEmpty then body else body.push (mkAtom suffixStr)
+    Syntax.node (SourceInfo.fromRef argSyntax) kind body
 
-private def EmbeddingSyntaxStructure.quote (emb : EmbeddingSyntaxStructure) (stx :Syntax) : Syntax :=
-  mkQuotSyntax emb.quotationKind emb.quotationPrefix emb.quotationSuffix stx
+private def EmbeddingSyntaxStructure.quote
+  (emb : EmbeddingSyntaxStructure) (stx : Syntax) : Syntax :=
+    mkQuotSyntax emb.quotationKind emb.quotationPrefix emb.quotationSuffix stx
 
-private def EmbeddingSyntaxStructure.antiquote (emb : EmbeddingSyntaxStructure) (stx :Syntax) : Syntax :=
-  mkQuotSyntax emb.antiquotationKind emb.antiquotationPrefix emb.antiquotationSuffix stx
+private def EmbeddingSyntaxStructure.antiquote (emb : EmbeddingSyntaxStructure) (stx : Syntax)
+  : Syntax :=
+    mkQuotSyntax emb.antiquotationKind emb.antiquotationPrefix emb.antiquotationSuffix stx
 
-/--
-  Dropping the outer delimiters or produce antiquotation.
+/-- Dropping the outer delimiters or produce antiquotation.
   ⟪x⟫ produce x
   x produce ~x
 -/
-private def antiquotationUnexpander (cat : SyntaxNodeKind ) (quotationKind antiquotationKind : SyntaxNodeKind) (antiquotationPrefixStr antiquotationSuffixStr : String ) (bodypos : Nat) (stx : Syntax) :
-  TSyntax cat :=
-  if stx.isOfKind quotationKind then
-    { raw := stx[bodypos] }
-  else
-    { raw := mkQuotSyntax antiquotationKind antiquotationPrefixStr antiquotationSuffixStr stx }
+def antiquotationUnexpander (cat : SyntaxNodeKind)
+  (quotationKind antiquotationKind : SyntaxNodeKind)
+  (antiquotationPrefixStr antiquotationSuffixStr : String) (bodypos : Nat) (stx : Syntax)
+    : TSyntax cat :=
+    if stx.isOfKind quotationKind then
+      { raw := stx[bodypos] }
+    else
+      { raw := mkQuotSyntax antiquotationKind antiquotationPrefixStr antiquotationSuffixStr stx }
 
-private def addUnexpander (attrKind : TSyntax ``attrKind) (pat template : Term) : CommandElabM Unit := do
-  let unexpandCmd? ← liftMacroM <| (mkUnexpander attrKind pat template).run
-  match unexpandCmd? with
-  | some unexpandCmd => elabCommand unexpandCmd
-  | _ => return ()
+private def addUnexpander (attrKind : TSyntax ``attrKind)
+ (pat template : Term) : CommandElabM Unit := do
+    let unexpandCmd? ← liftMacroM <| (mkUnexpander attrKind pat template).run
+    match unexpandCmd? with
+    | some unexpandCmd => elabCommand unexpandCmd
+    | _ => return ()
 
 private def removeScopedAttribute (kind : TSyntax ``attrKind) :
     CommandElabM (TSyntax ``attrKind) :=
   if kind matches `(attrKind| scoped) then `(attrKind| ) else pure kind
 
-private def mkParenthesizerTemplate (cat : Ident) (catKind parens : SyntaxNodeKind) :
+private def mkParenthesizerTemplate
+    (doc : Option (TSyntax `Lean.Parser.Command.docComment))
+    (cat : Ident) (catKind parens : SyntaxNodeKind) :
     CommandElabM (TSyntax `command) :=
   let name := cat.getId.eraseMacroScopes
   `(
+    $[$doc:docComment]?
     @[category_parenthesizer $cat]
-    def $(mkIdent (`_root_ ++ catKind ++ `parenthesizer)) :
+    meta def $(mkIdent (`_root_ ++ catKind ++ `parenthesizer)) :
         Lean.PrettyPrinter.CategoryParenthesizer := fun prec => do
       let info ← Lean.MonadRef.mkInfoFromRefPos
       Lean.PrettyPrinter.Parenthesizer.maybeParenthesize $(quote name) true
@@ -158,58 +217,55 @@ private def mkParenthesizerTemplate (cat : Ident) (catKind parens : SyntaxNodeKi
           (mkAtom "(") stx (mkAtom ")")) prec
         (Lean.PrettyPrinter.Parenthesizer.parenthesizeCategoryCore $(quote name) prec))
 
+/-- The elaboration function for `declare_embedded` -/
 @[command_elab declareEmbedded] def elabDeclareEmbedded : CommandElab := fun stx => do
   -- parsing
-  let (catId,quotPrefix,quotSuffix,antiquotPrefix,antiquotSuffix) ←
+  let (doc, catId,quotPrefix,quotSuffix,antiquotPrefix,antiquotSuffix) ←
     match stx with
-    | `(declare_embedded $quotPrefix:str $catId:ident $quotSuffix:str) =>
-      pure (catId, quotPrefix, quotSuffix, quote "~", quote "")
-    | `(declare_embedded $quotPrefixStr:str $catId:ident $quotSuffixStr:str (antiquotation := $antiquotPrefix:str $[,$antiquotSuffix?:str]?)) =>
+    | `($[$docString]? declare_embedded $quotPrefix:str $catId:ident $quotSuffix:str) =>
+      pure (docString, catId, quotPrefix, quotSuffix, quote "~", quote "")
+    | `($[$docString]? declare_embedded $quotPrefixStr:str $catId:ident $quotSuffixStr:str
+      (antiquotation := $antiquotPrefix:str $[,$antiquotSuffix?:str]?)) =>
       match antiquotSuffix? with
-      | some antiquotRight => pure (catId, quotPrefixStr, quotSuffixStr, antiquotPrefix, antiquotRight)
-      | none => pure (catId, quotPrefixStr, quotSuffixStr, antiquotPrefix, quote "")
+      | some antiquotRight =>
+        pure (docString, catId, quotPrefixStr, quotSuffixStr, antiquotPrefix, antiquotRight)
+      | none => pure (docString, catId, quotPrefixStr, quotSuffixStr, antiquotPrefix, quote "")
     | _ => throwErrorAt stx "expected a quotation string or a pair of quotation strings"
-
   -- validity check
   let quotPrefixIsEmpty := quotPrefix.getString.all Char.isWhitespace
   let quotSuffixIsEmpty := quotSuffix.getString.all Char.isWhitespace
   let antiquotPrefixIsEmpty := antiquotPrefix.getString.all Char.isWhitespace
   let antiquotSuffixIsEmpty := antiquotSuffix.getString.all Char.isWhitespace
-
   let quotTemplate ←
     if !quotPrefixIsEmpty then
       if !quotSuffixIsEmpty then
-        `(syntax:max $quotPrefix:str $(← `(stx| $catId:ident)):stx $quotSuffix:str : term)
+        `($[$doc:docComment]? syntax:max $quotPrefix:str
+            $(← `(stx| $catId:ident)):stx $quotSuffix:str : term)
       else
-        `(syntax:max $quotPrefix:str $(← `(stx| $catId:ident)):stx : term)
+        `($[$doc:docComment]? syntax:max $quotPrefix:str $(← `(stx| $catId:ident)):stx : term)
     else
       if !quotSuffixIsEmpty then
-        `(syntax:max $(← `(stx| $catId:ident)):stx $quotSuffix:str : term)
+        `($[$doc:docComment]? syntax:max $(← `(stx| $catId:ident)):stx $quotSuffix:str : term)
       else
         throwErrorAt stx "a quotation needs at least one nonempty delimiter"
-
   let antiquotTemplate ←
     if !antiquotPrefixIsEmpty then
       if !antiquotSuffixIsEmpty then
-        `(syntax:max $antiquotPrefix:str term:max $antiquotSuffix:str : $catId)
+        `($[$doc:docComment]? syntax:max $antiquotPrefix:str term:max $antiquotSuffix:str : $catId)
       else
-        `(syntax:max $antiquotPrefix:str term:max : $catId)
+        `($[$doc:docComment]? syntax:max $antiquotPrefix:str term:max : $catId)
     else
       if !antiquotSuffixIsEmpty then
-        `(syntax:max term:max $antiquotSuffix:str : $catId)
+        `($[$doc:docComment]? syntax:max term:max $antiquotSuffix:str : $catId)
       else
         throwErrorAt stx "an antiquotation needs at least one nonempty delimiter"
-
-
   let catName := catId.getId.eraseMacroScopes
   if (embeddingEnv.getState (← getEnv)).contains catName then
     throwErrorAt catId "embedded category '{catName}' is already declared"
-
   -- declare syntax category
-  elabCommand (← `(declare_syntax_cat $catId))
+  elabCommand (← `($[$doc:docComment]?declare_syntax_cat $catId))
   let quotationKind ← elabSyntax quotTemplate
   let antiquotationKind ← elabSyntax antiquotTemplate
-
   let embedding : EmbeddingSyntaxStructure := {
     quotationKind := quotationKind
     antiquotationKind := antiquotationKind
@@ -219,19 +275,19 @@ private def mkParenthesizerTemplate (cat : Ident) (catKind parens : SyntaxNodeKi
     antiquotationSuffix := if antiquotSuffixIsEmpty then "" else antiquotSuffix.getString
   }
   modifyEnv fun env => embeddingEnv.addEntry env (catName, embedding)
-
-  -- declare anttiquotation syntax
+  -- declare antiquotation syntax
   let antiquotationBody := ⟨mkAntiquotNode `term (mkIdent `tautology) (isPseudoKind := true)⟩
   let antiquotationPattern := ⟨embedding.quote (embedding.antiquote antiquotationBody)⟩
   elabCommand (← `(macro_rules | `($antiquotationPattern) => `($antiquotationBody)))
-
-  --declare parentheses syntax
-  let parenthesesKind ← elabSyntax (← `(syntax:max "(" $(← `(stx| $catId:ident)) ")" : $catId))
+  -- declare parentheses syntax
+  let parenthesesKind ← elabSyntax
+    (← `($[$doc:docComment]? syntax:max "(" $(← `(stx| $catId:ident)) ")" : $catId))
   let parenthesesPattern : Term := ⟨embedding.quote (mkNode parenthesesKind #[
     mkAtom "(", mkAntiquotNode catName (mkIdent `body) (isPseudoKind := true), mkAtom ")"])⟩
-  let parenthesesBody : Term := ⟨embedding.quote (mkAntiquotNode catName (mkIdent `body) (isPseudoKind := true))⟩
+  let parenthesesBody : Term :=
+    ⟨embedding.quote (mkAntiquotNode catName (mkIdent `body) (isPseudoKind := true))⟩
   elabCommand (← `(macro_rules | `($parenthesesPattern) => ``($parenthesesBody)))
-  elabCommand (← mkParenthesizerTemplate catId catName parenthesesKind)
+  elabCommand (← mkParenthesizerTemplate doc catId catName parenthesesKind)
 
 /-- Wrap all occurrences of the given `ident` nodes in antiquotations -/
 private def mkMacroBody (vars : Array VarCapture) (stx : Syntax) : Syntax :=
@@ -248,7 +304,7 @@ private def mkMacroBody (vars : Array VarCapture) (stx : Syntax) : Syntax :=
     | Syntax.node i k args => Syntax.node i k (args.map (mkMacroBody vars))
     | stx => stx
 
-def classifyEmbeddedNotationItem (cat : Ident) (item : TSyntax ``embeddedNotationItem) :
+private def classifyEmbeddedNotationItem (cat : Ident) (item : TSyntax ``embeddedNotationItem) :
     CommandElabM EmbeddedNotationItem := do
   match item.raw[0] with
   | `(identCatPrecItem| $name:ident:$parser:ident$[:$prec:prec]?) =>
@@ -266,12 +322,12 @@ def classifyEmbeddedNotationItem (cat : Ident) (item : TSyntax ``embeddedNotatio
     match ← liftCoreM (Parser.resolveParserName id) with
     | [] => return .binder id cat prec
     | [resolution] =>
-      let alias ← getParserAliasInfo id.getId.eraseMacroScopes
+      let aliasInfo ← getParserAliasInfo id.getId.eraseMacroScopes
       let usesAlias := match resolution with
         | .alias _ => true
-        | .parser name false => alias.declName == name
+        | .parser name false => aliasInfo.declName == name
         | _ => false
-      if usesAlias && alias.stackSz? == some 0 then
+      if usesAlias && aliasInfo.stackSz? == some 0 then
         return .unboundParser id prec
       else
         throwUnsupportedSyntax
@@ -284,7 +340,7 @@ def classifyEmbeddedNotationItem (cat : Ident) (item : TSyntax ``embeddedNotatio
     else
       throwUnsupportedSyntax
 
-def EmbeddedNotationItem.toVarCapture (item : EmbeddedNotationItem) :
+private def EmbeddedNotationItem.toVarCapture (item : EmbeddedNotationItem) :
     CommandElabM (Option VarCapture) := do
   match item with
   | .binder name parser _ =>
@@ -298,7 +354,7 @@ def EmbeddedNotationItem.toVarCapture (item : EmbeddedNotationItem) :
   | _ => return none
 
 /-- Build the syntax item for the generated `syntax` declaration. -/
-def EmbeddedNotationItem.toSyntaxDef (item : EmbeddedNotationItem) :
+private def EmbeddedNotationItem.toSyntaxDef (item : EmbeddedNotationItem) :
     CommandElabM (TSyntax `stx) := do
   match item with
   | .binder _ parser prec => `(stx| $parser:ident$[:$prec]?)
@@ -307,7 +363,7 @@ def EmbeddedNotationItem.toSyntaxDef (item : EmbeddedNotationItem) :
   | .unboundParser parser prec => `(stx| $parser:ident$[:$prec]?)
 
 
-def EmbeddedNotationItem.toMacroPattern (item : EmbeddedNotationItem) :
+private def EmbeddedNotationItem.toMacroPattern (item : EmbeddedNotationItem) :
     CommandElabM (Option Syntax) := do
   match item with
   | .binder name parser _ =>
@@ -329,15 +385,17 @@ private def mkUnexpanderBody (vars : Array VarCapture)
     | some var =>
       match var.embedding with
       | some _ => mkAntiquotNode id (kind := `term ) (isPseudoKind := true)
-      | none => mkAntiquotNode id (kind := var.kind.getId ) (isPseudoKind := var.pseudo) (name := some var.kind.getId.toString)
+      | none => mkAntiquotNode id (kind := var.kind.getId )
+        (isPseudoKind := var.pseudo) (name := some var.kind.getId.toString)
     | none => stx
   | _ =>
     match stx with
     | .node info kind args => .node info kind ( args.map (mkUnexpanderBody vars))
     | _ => stx
 
-def EmbeddedNotationItem.toUnexpanderPattern (vars : Array VarCapture) (item : EmbeddedNotationItem) :
-    CommandElabM (Option Syntax) := do
+private def EmbeddedNotationItem.toUnexpanderPattern
+  (vars : Array VarCapture) (item : EmbeddedNotationItem)
+    : CommandElabM (Option Syntax) := do
   match item with
   | .binder name parser _ =>
     match vars.find? (fun var => var.name.getId == name.getId) with
@@ -345,7 +403,10 @@ def EmbeddedNotationItem.toUnexpanderPattern (vars : Array VarCapture) (item : E
       match var.embedding with
       | some emb =>
         let bodypos := if emb.quotationPrefix.isEmpty then 0 else 1
-        let term ← `(antiquotationUnexpander $(quote var.kind.getId) $(quote emb.quotationKind) $(quote emb.antiquotationKind) $(quote emb.antiquotationPrefix) $(quote emb.antiquotationSuffix) $(quote bodypos) $(var.name):ident)
+        let term ← `(antiquotationUnexpander $(quote var.kind.getId)
+          $(quote emb.quotationKind) $(quote emb.antiquotationKind)
+          $(quote emb.antiquotationPrefix) $(quote emb.antiquotationSuffix)
+          $(quote bodypos) $(var.name):ident)
         return mkAntiquotNode var.kind.getId term (isPseudoKind := var.pseudo)
       | none => return mkAntiquotNode parser.getId name
     | none => return mkAntiquotNode parser.getId name
@@ -358,6 +419,9 @@ def EmbeddedNotationItem.toUnexpanderPattern (vars : Array VarCapture) (item : E
       liftMacroM <| strLitToPattern stx[1]
   | .unboundParser _ _ => return none
 
+/--
+The elaboration for embedded notation command.
+-/
 @[command_elab embeddedNotation] def elabEmbeddedNotation : CommandElab := fun stx =>
   match stx with
   | `($[$doc:docComment]? $[@[$attrs,*]]? $attrKind:attrKind
@@ -372,23 +436,24 @@ def EmbeddedNotationItem.toUnexpanderPattern (vars : Array VarCapture) (item : E
       let syntaxTemplate ← `($[$doc:docComment]? $[@[$attrs,*]]? $attrKind:attrKind
         syntax$[:$prec]? $[(name := $name)]? $[(priority := $prio)]? $[$syntaxDef]* : $cat)
       let kind ← elabSyntax syntaxTemplate
-
       let macroPattern ← items.filterMapM EmbeddedNotationItem.toMacroPattern
       let macroPatterns : Term := ⟨embedding.quote (mkNode kind macroPattern)⟩
       let macroBody := mkMacroBody vars rhs.raw
       let rulesKind ← removeScopedAttribute attrKind
-      let rules ← `($rulesKind:attrKind macro_rules | `($macroPatterns) => ``($({raw := macroBody})))
-
+      let rules ← `($rulesKind:attrKind
+        macro_rules | `($macroPatterns) => ``($({raw := macroBody})))
       if isLocalAttrKind attrKind then
         let opts := Term.Quotation.quotPrecheck.allowSectionVars.set (← getOptions) true
         withScope (fun scope => { scope with opts }) (elabCommand rules)
       else
         elabCommand rules
-
       let unexpanderPattern ← items.filterMapM (EmbeddedNotationItem.toUnexpanderPattern vars)
       let unexpanderPatterns : Term := ⟨embedding.quote (mkNode kind unexpanderPattern)⟩
       let unexpanderBody := mkUnexpanderBody vars rhs.raw
       addUnexpander attrKind unexpanderPatterns ⟨unexpanderBody⟩
     | none => throwErrorAt cat "unknown embedded category '{name}', use declare_embedded first"
   | _ => throwUnsupportedSyntax
+
 end EmbeddedNotation
+
+end

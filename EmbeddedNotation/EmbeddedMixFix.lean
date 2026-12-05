@@ -1,10 +1,13 @@
-import Lean
-import EmbeddedNotation.EmbeddedNotationCore
+/-
+Copyright (c) 2026 Elimia (Sehun Kim). All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Elimia (Sehun Kim)
+-/
 
-open Lean Elab Command
-open Lean.Parser
-open Lean.Parser.Command
-open Lean.Parser.Term
+module
+
+public meta import Lean.Elab.Notation
+public import EmbeddedNotation.EmbeddedNotationCore
 
 /-! # Implementation of Embedded Notation Mixfix
 
@@ -12,14 +15,27 @@ Embedded Notation Version Analogue of MixFix
 
 -/
 
+public meta section
+
 namespace EmbeddedNotation
 
+open Lean Elab Command Syntax
+open Lean.Parser
+open Lean.Parser.Command
+open Lean.Parser.Term hiding macroArg
+
+/-- The counterpart of embedded version of `prefix` -/
 def embeddedPrefix := leading_parser "embedded_prefix"
+/-- The counterpart of embedded version of `infix` -/
 def embeddedInfix := leading_parser "embedded_infix"
+/-- The counterpart of embedded version of `infixl` -/
 def embeddedInfixl := leading_parser "embedded_infixl"
+/-- The counterpart of embedded version of `infixr` -/
 def embeddedInfixr := leading_parser "embedded_infixr"
+/-- The counterpart of embedded version of `postfix` -/
 def embeddedPostfix := leading_parser "embedded_postfix"
 
+/-- The syntax for mixfix -/
 def embeddedMixfixKind :=
   embeddedPrefix <|> embeddedInfix <|> embeddedInfixl <|>
     embeddedInfixr <|> embeddedPostfix
@@ -32,6 +48,9 @@ This is an analogue version of Lean default Mixfix.lean
   precedence >> optNamedName >> optNamedPrio >> ppSpace >> embeddedNotationItem >>
   atomic (" : " >> Parser.ident) >> darrow >> termParser
 
+/--
+The elaboration for mixfix definitions.
+-/
 @[macro embeddedMixfix] def expandEmbeddedMixfix : Macro := fun stx =>
   withAttrKindGlobal stx fun stx => do
     match stx with
@@ -79,3 +98,5 @@ where
     return expanded.setArg 2 attrKind
 
 end EmbeddedNotation
+
+end

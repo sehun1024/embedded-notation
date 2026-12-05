@@ -22,7 +22,6 @@ declare_embedded "⟪" debruijnlambda "⟫ₗ"(antiquotation := "~")
 
 embedded_notation:35 (name := debruijnlambda_abs) "λ " e1 : debruijnlambda => Term.abs e1
 embedded_notation:arg (name := debruijnlambda_app) e1:arg ppSpace e2:max : debruijnlambda => Term.app e1 e2
-
 embedded_notation:max (name := debruijnlambda_ident) i:ident : debruijnlambda => Term.fvar i
 embedded_notation:max (name := debruijnlambda_num) n:num : debruijnlambda => Term.bvar n
 embedded_notation:max (name := debruijnlambda_str) s:str : debruijnlambda => Term.fvar s
@@ -47,7 +46,7 @@ instance {Var : Type} : Coe Var (Term Var)
 
 #check (⟪ 7 ⟫ₗ : Term String)
 
-#check (⟪ λ λ 7 ⟫ₗ : Term String)
+#check (⟪ λ λ 7 "a" ⟫ₗ : Term String)
 
 #check (app (app ⟪ "a" ⟫ₗ ⟪ "b" ⟫ₗ)  ⟪ "c" ⟫ₗ )
 
@@ -93,7 +92,7 @@ declare_embedded "⟦" leftApplication "⟧"
 embedded_notation:max n:num : leftApplication => Term.bvar n
 embedded_notation:arg e1:arg ppSpace e2:max : leftApplication => Term.app e1 e2
 
-example : (⟦ 0 1 2 ⟧ : Term String) =
+theorem testB : (⟦ 0 1 2 ⟧ : Term String) =
     Term.app (Term.app (Term.bvar 0) (Term.bvar 1)) (Term.bvar 2) := rfl
 
 namespace Extra
